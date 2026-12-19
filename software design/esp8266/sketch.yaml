@@ -1,0 +1,15 @@
+# Build profile for the ESP8266 side (generic ESP8266 module, 1 MB flash).
+# Build: arduino-cli compile --profile generic-1m "software design/esp8266"
+# Needs secrets.h: copy secrets.h.example to secrets.h first.
+profiles:
+  generic-1m:
+    fqbn: esp8266:esp8266:generic:eesz=1M64,FlashMode=dout,baud=115200
+    platforms:
+      - platform: esp8266:esp8266 (3.1.2)
+        platform_index_url: https://arduino.esp8266.com/stable/package_esp8266com_index.json
+    libraries:
+      # electronicsguy/HTTPSRedirect is not in the Library Manager, so it is
+      # vendored unmodified from commit 0415a49b42df3b5cdd176e10aad6d262d09e167f.
+      - dir: ../libraries/HTTPSRedirect
+
+default_profile: generic-1m

@@ -1,0 +1,13 @@
+# Build profile for the AVR side (Arduino Pro Mini, ATmega328P, 3.3 V / 8 MHz).
+# Build: arduino-cli compile --profile pro-mini "software design/arduino"
+profiles:
+  pro-mini:
+    fqbn: arduino:avr:pro:cpu=8MHzatmega328
+    platforms:
+      - platform: arduino:avr (1.8.6)
+    libraries:
+      # mlsorensen/SI7021 is not in the Library Manager, so it is vendored
+      # unmodified from commit 4d6d81ed456c3e915be4508d52c9c4b91c32ab6a.
+      - dir: ../libraries/SI7021
+
+default_profile: pro-mini
