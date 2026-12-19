@@ -20,21 +20,7 @@
 #ifndef _STRUCTURES_H
 #define _STRUCTURES_H
 
-#define REG_INT_SIZE              4
-#define REG_BYTE_SIZE             REG_INT_SIZE*2 // Size of the register (consider nuber of bytes)
-
-typedef struct {
-  union {
-    byte byteAt[REG_BYTE_SIZE];
-    uint16_t intAt[REG_INT_SIZE];
-    struct {
-      uint16_t ambientCelsiusHundredths;
-      uint16_t ambientHumidityPercent;
-      uint16_t inputCelsiusHundredths;
-      uint16_t outputCelsiusHundredths;
-    };
-  };
-} Readings;
+#include "registers.h"            // Symlink to ../common/registers.h, shared with the Arduino
 
 // Survives deep sleep in RTC user memory (RAM is lost on every wake)
 typedef struct {

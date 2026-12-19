@@ -20,20 +20,6 @@
 #ifndef _STRUCTURES_H
 #define _STRUCTURES_H
 
-#define REG_INT_SIZE              4
-#define REG_BYTE_SIZE             REG_INT_SIZE*2 // Size of the register (consider nuber of bytes)
-
-typedef struct {
-  union {
-    byte byteAt[REG_BYTE_SIZE];
-    int intAt[REG_INT_SIZE];
-    struct {
-      int ambientCelsiusHundredths;
-      int ambientHumidityPercent;
-      int inputCelsiusHundredths;
-      int outputCelsiusHundredths;
-    };
-  };
-} Readings;
+#include "registers.h"            // Symlink to ../common/registers.h, shared with the ESP8266
 
 #endif  //_STRUCTURES_H
