@@ -35,7 +35,7 @@ void initSlave(void) {
   digitalWrite(SLAVE_PING, HIGH);
 }
 
-void initWiFi(void) {
+bool initWiFi(void) {
   int attempts = 0;
 #if DEBUG
   Serial.println(F("Start WiFi"));
@@ -43,7 +43,7 @@ void initWiFi(void) {
   WiFi.persistent(true);
   if (WiFi.status() != WL_CONNECTED) {
     WiFi.begin(SSID, PASSWORD);
-    while (WiFi.status() != WL_CONNECTED && attempts <= MAX_WIFI_ATTEMPTS) {
+    while (WiFi.status() != WL_CONNECTED && attempts < MAX_WIFI_ATTEMPTS) {
       yield();
 #if DEBUG
       Serial.print(F("."));
@@ -52,19 +52,18 @@ void initWiFi(void) {
       delay(WIFI_REINTENT_DELAY);
     }
   }
+  bool connected = WiFi.status() == WL_CONNECTED;
 #if DEBUG
   Serial.println();
-  if (attempts > MAX_WIFI_ATTEMPTS) {
-    Serial.print(F("Failed to connect to "));
-    Serial.println(SSID);
-  } else {
+  if (connected) {
     Serial.print(F("Connected to "));
     Serial.println(SSID);
     Serial.print(F("IP address: "));
     Serial.println(WiFi.localIP());
-    Serial.print(F("Mac addresss: "));
-    Serial.println(WiFi.macAddress());
+  } else {
+    Serial.print(F("Failed to connect to "));
+    Serial.println(SSID);
   }
 #endif
-  if (attempts > MAX_WIFI_ATTEMPTS) sleep();
+  return connected;
 }

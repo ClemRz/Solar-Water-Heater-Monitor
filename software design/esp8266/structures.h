@@ -36,4 +36,12 @@ typedef struct {
   };
 } Readings;
 
+// Survives deep sleep in RTC user memory (RAM is lost on every wake)
+typedef struct {
+  uint32_t magic;
+  uint32_t pollingRate;     // Last valid rate received from the server (s)
+  uint32_t failures;        // Consecutive failed cycles
+  uint32_t checksum;
+} RtcState;
+
 #endif  //_STRUCTURES_H

@@ -17,52 +17,63 @@
     along with SolarWaterHeaterMonitor.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-String httpsPost(void) {
-  HTTPSRedirect* client = new HTTPSRedirect(HTTPS_PORT);
+// Accepts only a positive integer number of seconds; clamps it to [MIN_POLLING_RATE, max deep sleep].
+bool parsePollingRate(String body, long* rate) {
+  body.trim();
+  if (body.length() == 0 || body.length() > 9) return false;
+  for (unsigned int i = 0; i < body.length(); i++) {
+    if (!isDigit(body.charAt(i))) return false;
+  }
+  long value = body.toInt();
+  if (value <= 0) return false;
+  *rate = constrain(value, MIN_POLLING_RATE, maxSleepSeconds());
+  return true;
+}
+
+// Posts the readings. Returns true only on HTTP 200 with a valid polling rate in the body.
+bool httpsPost(long* rate) {
+  std::unique_ptr<HTTPSRedirect> client(new HTTPSRedirect(HTTPS_PORT));
   client->setInsecure();
   bool connected = false;
-  int attemps = 0;
-  while (!connected && attemps < MAX_HTTPS_ATTEMPTS) {
+  for (int attempt = 1; attempt <= MAX_HTTPS_ATTEMPTS; attempt++) {
     yield();
     if (client->connect(HOST, HTTPS_PORT) == 1) {
-       connected = true;
-       break;
-#if DEBUG
-    } else {
-      Serial.println(F("Connection failed. Retrying..."));
-#endif
+      connected = true;
+      break;
     }
-    attemps ++;
-    delay(HTTPS_REINTENT_DELAY*MILLISEC);
+#if DEBUG
+    Serial.println(F("Connection failed."));
+#endif
+    if (attempt < MAX_HTTPS_ATTEMPTS) delay(HTTPS_REINTENT_DELAY*MILLISEC);
   }
 
   if (!connected) {
 #if DEBUG
-    Serial.print(F("Could not connect to server"));
+    Serial.print(F("Could not connect to server "));
     Serial.println(HOST);
 #endif
-    return "";
+    return false;
   }
-  
+
   String url = String(URL) + "?valCsv=";
   for (int i = 0; i < REG_INT_SIZE; i ++) url += String(_readings.intAt[i]) + "%2C";
+  if (!client->POST(url, HOST, "")) {
 #if DEBUG
-    Serial.print(F("URL: ")); Serial.println(url);
+    Serial.println(F("POST failed."));
 #endif
-  if (client->POST(url, HOST, "")) {
-    String payload = client->getResponseBody();
-#if DEBUG
-    Serial.println(F("HTTP Response: "));
-    Serial.println(payload);
-#endif
-    return payload;
-  } else {
-#if DEBUG
-    Serial.print(F("Couldn't get the body, code: ")); Serial.print(client->getStatusCode()); Serial.print(F(", message: ")); Serial.println(client->getReasonPhrase());
-#endif
-    return "";
+    return false;
   }
-  
-  delete client;
-  client = nullptr;
+
+  int status = client->getStatusCode();
+  String body = client->getResponseBody();
+#if DEBUG
+  Serial.print(F("HTTP ")); Serial.print(status); Serial.print(F(": ")); Serial.println(body);
+#endif
+  if (status != 200 || !parsePollingRate(body, rate)) {
+#if DEBUG
+    Serial.println(F("Rejected response: not HTTP 200 with a positive integer rate."));
+#endif
+    return false;
+  }
+  return true;
 }

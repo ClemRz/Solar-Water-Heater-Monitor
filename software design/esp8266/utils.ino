@@ -23,12 +23,18 @@ void printReadings(void) {
   }
 }
 
-void sleep() {
+// Longest deep sleep the chip supports, in whole seconds.
+long maxSleepSeconds(void) {
+  return (long)(ESP.deepSleepMax() / MICROSEC);
+}
+
+void deepSleepSeconds(long seconds) {
+  seconds = constrain(seconds, 1L, maxSleepSeconds());
 #if DEBUG
   Serial.print(F("Go to sleep for "));
-  Serial.print(_pollingRate);
+  Serial.print(seconds);
   Serial.println(F("s."));
 #endif
-  if (_pollingRate == 0) _pollingRate = 1;
-  ESP.deepSleep(_pollingRate * MICROSEC);
+  // 64-bit math: seconds * 1e6 overflows a 32-bit long above ~35 min.
+  ESP.deepSleep((uint64_t)seconds * (uint64_t)MICROSEC);
 }

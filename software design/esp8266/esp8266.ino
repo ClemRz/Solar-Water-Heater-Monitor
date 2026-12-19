@@ -17,27 +17,33 @@
     along with SolarWaterHeaterMonitor.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <memory>
 #include <ESP8266WiFi.h>          // https://github.com/esp8266/Arduino/
 #include <Wire.h>                 // https://github.com/esp8266/Arduino/
 #include "structures.h"           // https://github.com/ClemRz/Introduction-to-IoT#use-structures
 #include "HTTPSRedirect.h"        // https://github.com/electronicsguy/HTTPSRedirect
 
+#if __has_include("secrets.h")
+#include "secrets.h"              // SSID, PASSWORD, SCRIPT_ID (gitignored)
+#else
+#error "Missing secrets.h: copy secrets.h.example to secrets.h and fill in your values"
+#endif
+
 // General
 #define MICROSEC                  1000000L
 #define MILLISEC                  1000L
 #define SEC                       1L
-#define MINUTE                    (unsigned int) 60L*SEC
-#define HOUR                      (unsigned int) 60L*MINUTE
-#define DAY                       (unsigned long) 24L*HOUR
+#define MINUTE                    (long) 60L*SEC
+#define HOUR                      (long) 60L*MINUTE
 
 // Debug
 #define DEBUG                     1               // Debug current sketch
 
-// Custom settings
-#define DEFAULT_POLLING_RATE      1*SEC
-#define SSID                      "" //"<SSID>"
-#define PASSWORD                  "" //"<PASSWORD>"
-#define SCRIPT_ID                 "" //"<GOOGLE SPREADSHEET ID>"
+// Polling (seconds)
+#define DEFAULT_POLLING_RATE      5L*MINUTE       // Used until the server sends a valid rate
+#define MIN_POLLING_RATE          10L*SEC         // Lower bound for a server-supplied rate
+#define FAILURE_BACKOFF_MIN       1L*MINUTE       // First retry delay after a failure
+#define FAILURE_BACKOFF_MAX       1L*HOUR         // Retry delay cap after repeated failures
 
 // I2C
 #define SLAVE_I2C_ADDRESS         0x09
@@ -52,33 +58,34 @@
 #define HOST                      "script.google.com"
 #define URL                       "https://" HOST "/macros/s/" SCRIPT_ID "/exec"
 #define MAX_SLAVE_ATTEMPTS        3
-#define MAX_WIFI_ATTEMPTS         15
+#define MAX_WIFI_ATTEMPTS         20
 #define MAX_HTTPS_ATTEMPTS        5
 #define WIFI_REINTENT_DELAY       500 //ms
 #define HTTPS_REINTENT_DELAY      2*SEC
 #define SLAVE_REINTENT_DELAY      1*SEC
 
-// Deep-sleep time limit
-#define MAX_SLEEP_TIME            71L*MINUTE
-
 // Global variables
 Readings _readings;
 HTTPSRedirect* _client = nullptr;
-long _pollingRate = DEFAULT_POLLING_RATE;
+RtcState _state;
 
 void setup() {
 #if DEBUG
   initSerial();
 #endif
+  loadState();
   initI2C();
   initSlave();
   pingSlave();
-  requestReadings();
-  initWiFi();
+  if (!requestReadings()) onFailure();
+  if (!initWiFi()) onFailure();
 }
 
 void loop() {
-  String response = httpsPost();
-  if (response != "") _pollingRate = response.toInt();
-  sleep();
+  long rate;
+  if (httpsPost(&rate)) {
+    onSuccess(rate);
+  } else {
+    onFailure();
+  }
 }

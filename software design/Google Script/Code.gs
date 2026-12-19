@@ -22,7 +22,8 @@
  * When deploying a new version remember to flash the ESP8266's code and update the 4 gauges in the Widgy Widget
  */
 
-const SPREADSHEET_ID = '';
+// Set in Project Settings > Script Properties (kept out of source control).
+const SPREADSHEET_ID = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
 
 function doGet(event) {
     let report = "{}",

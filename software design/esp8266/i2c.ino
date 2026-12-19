@@ -23,17 +23,20 @@ void pingSlave(void) {
   digitalWrite(SLAVE_PING, HIGH);
 }
 
-void requestReadings(void) {
-  int attempts = 0;
-  while(!requestFromSlave() && attempts <= MAX_SLAVE_ATTEMPTS) {
-    yield();
-    attempts ++;
-    delay(SLAVE_REINTENT_DELAY*MILLISEC);
-  }
-  if (attempts > MAX_SLAVE_ATTEMPTS) sleep();
+bool requestReadings(void) {
+  for (int attempt = 1; attempt <= MAX_SLAVE_ATTEMPTS; attempt++) {
+    if (requestFromSlave()) {
 #if DEBUG
-  printReadings();
+      printReadings();
 #endif
+      return true;
+    }
+#if DEBUG
+    Serial.println(F("Slave read failed."));
+#endif
+    if (attempt < MAX_SLAVE_ATTEMPTS) delay(SLAVE_REINTENT_DELAY*MILLISEC);
+  }
+  return false;
 }
 
 bool requestFromSlave(void) {
