@@ -36,12 +36,14 @@ const HEADER_ROWS = 1; // Header row(s) of the 'data' sheet, never deleted
 const PRUNE_ROWS = 1000; // Oldest data rows deleted at once when the spreadsheet is full
 const READINGS_COUNT = 4; // Integer values sent by the ESP8266 in valCsv
 const INTEGER_PATTERN = /^-?\d+$/;
+const REPORT_SENSORS = ['in', 'out', 'ambT', 'ambRH']; // Columns B:E of the 'report' sheet; rows 2-4 hold min, max, current
 
 const ERRORS = {
     UNAUTHORIZED: {code: '#swhm-gas-401-001', message: 'Missing or invalid token'},
     TOKEN_NOT_SET: {code: '#swhm-gas-500-001', message: 'API_TOKEN Script Property is not set'},
     INVALID_PARAMS: {code: '#swhm-gas-400-001', message: 'Unexpected request parameter'},
     INVALID_READINGS: {code: '#swhm-gas-400-002', message: 'valCsv must hold exactly ' + READINGS_COUNT + ' integers'},
+    INVALID_SENSOR: {code: '#swhm-gas-400-003', message: 'sensor must be one of ' + REPORT_SENSORS.join(', ')},
     WRITE_FAILED: {code: '#swhm-gas-500-002', message: 'Could not append the readings to the data sheet'},
     REPORT_FAILED: {code: '#swhm-gas-500-003', message: 'Could not build the report'},
     RATE_FAILED: {code: '#swhm-gas-500-004', message: 'Could not read the polling rate'}
@@ -55,14 +57,21 @@ class RequestError extends Error {
     }
 }
 
+// Without a sensor parameter, responds with the whole report as CSV (empty on failure).
+// With ?sensor=<in|out|ambT|ambRH>, responds with that sensor's [min, max, current] as JSON,
+// or with {"error": {"code": ..., "message": ...}} on failure (Apps Script always answers 200).
 function doGet(event) {
-    let report = '';
+    let sensor = event && event.parameter && event.parameter.sensor;
     try {
-        report = getReport(SpreadsheetApp.openById(SPREADSHEET_ID));
+        let spreadSheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+        if (sensor === undefined) return csvOutput(getReport(spreadSheet));
+        return jsonOutput(getSensorReport(spreadSheet, sensor));
     } catch (e) {
-        logError(ERRORS.REPORT_FAILED.code, e);
+        let error = e instanceof RequestError ? e : new RequestError(ERRORS.REPORT_FAILED);
+        logError(error.code, e);
+        if (sensor === undefined) return csvOutput('');
+        return jsonOutput({error: {code: error.code, message: error.message}});
     }
-    return ContentService.createTextOutput(report).setMimeType(ContentService.MimeType.CSV);
 }
 
 function doPost(event) {
@@ -82,6 +91,14 @@ function doPost(event) {
 
 function textOutput(text) {
     return ContentService.createTextOutput(String(text)).setMimeType(ContentService.MimeType.TEXT);
+}
+
+function csvOutput(text) {
+    return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.CSV);
+}
+
+function jsonOutput(value) {
+    return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);
 }
 
 // Writes to Cloud Logging. Never logs the expected or received token.
@@ -135,6 +152,17 @@ function getReport(spreadSheet) {
     let sheet = spreadSheet.getSheetByName('report'),
         data = sheet.getRange('B2:E4').getValues();
     return data.map((x) => x.join(",")).join("\n");
+}
+
+// Returns [min, max, current] for one sensor, read from its column of report!B2:E4.
+// Sheets hands back a cell holding a boolean as true/false: those are returned as 1/0.
+function getSensorReport(spreadSheet, sensor) {
+    let column = REPORT_SENSORS.indexOf(sensor);
+    if (column < 0) throw new RequestError(ERRORS.INVALID_SENSOR, {field: 'sensor', value: String(sensor)});
+    return spreadSheet.getSheetByName('report')
+        .getRange(2, 2 + column, 3, 1)
+        .getValues()
+        .map((row) => typeof row[0] === 'boolean' ? Number(row[0]) : row[0]);
 }
 
 function getRate(spreadSheet) {
