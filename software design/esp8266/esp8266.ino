@@ -37,7 +37,7 @@
 #define HOUR                      (long) 60L*MINUTE
 
 // Debug
-#define DEBUG                     1               // Debug current sketch
+#define DEBUG                     0               // 1: log to Serial (slower cycle, more power)
 
 // Polling (seconds)
 #define DEFAULT_POLLING_RATE      5L*MINUTE       // Used until the server sends a valid rate
@@ -58,9 +58,10 @@
 #define HOST                      "script.google.com"
 #define URL                       "https://" HOST "/macros/s/" SCRIPT_ID "/exec"
 #define MAX_SLAVE_ATTEMPTS        3
-#define MAX_WIFI_ATTEMPTS         20
 #define MAX_HTTPS_ATTEMPTS        5
-#define WIFI_REINTENT_DELAY       500 //ms
+#define WIFI_TIMEOUT              10000 //ms, full connect (scan + association + DHCP)
+#define WIFI_FAST_TIMEOUT         3000  //ms, connect to the cached BSSID and channel
+#define WIFI_POLL_DELAY           10    //ms
 #define HTTPS_REINTENT_DELAY      2*SEC
 #define SLAVE_REINTENT_DELAY      1*SEC
 
@@ -70,6 +71,7 @@ HTTPSRedirect* _client = nullptr;
 RtcState _state;
 
 void setup() {
+  radioOff();                     // The radio stays off until the upload
 #if DEBUG
   initSerial();
 #endif

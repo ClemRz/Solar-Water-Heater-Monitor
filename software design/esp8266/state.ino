@@ -73,3 +73,58 @@ void onFailure(void) {
 #endif
   deepSleepSeconds(failureSleepSeconds(_state.failures, _state.pollingRate));
 }
+
+// Last access point, kept in its own RTC slot so the next wake can connect without a scan.
+// Only state.ino uses the RtcWiFi type: the Arduino builder declares function prototypes
+// before this file's definitions, so no function signature may mention it.
+
+#define RTC_WIFI_OFFSET           32              // In 4-byte blocks, well past RtcState
+#define RTC_WIFI_MAGIC            0x53574857UL    // "SWHW"
+
+typedef struct {
+  uint32_t magic;
+  uint8_t bssid[WL_MAC_ADDR_LENGTH];
+  uint8_t channel;
+  uint8_t reserved;
+  uint32_t checksum;
+} RtcWiFi;
+
+RtcWiFi _wifiCache;
+
+uint32_t wifiCacheChecksum(void) {
+  const uint8_t* bytes = (const uint8_t*) &_wifiCache;
+  uint32_t hash = 2166136261UL;                   // FNV-1a over every byte before the checksum
+  for (size_t i = 0; i < offsetof(RtcWiFi, checksum); i++) {
+    hash = (hash ^ bytes[i]) * 16777619UL;
+  }
+  return hash;
+}
+
+// Returns false (and leaves the outputs untouched) if nothing valid is cached.
+bool loadWiFiCache(uint8_t* bssid, int32_t* channel) {
+  bool valid = ESP.rtcUserMemoryRead(RTC_WIFI_OFFSET, (uint32_t*) &_wifiCache, sizeof(_wifiCache))
+    && _wifiCache.magic == RTC_WIFI_MAGIC
+    && _wifiCache.checksum == wifiCacheChecksum()
+    && _wifiCache.channel >= 1 && _wifiCache.channel <= 14;
+  if (valid) {
+    memcpy(bssid, _wifiCache.bssid, WL_MAC_ADDR_LENGTH);
+    *channel = _wifiCache.channel;
+  }
+  return valid;
+}
+
+void saveWiFiCache(const uint8_t* bssid, int32_t channel) {
+  if (bssid == nullptr || channel < 1 || channel > 14) return;
+  _wifiCache.magic = RTC_WIFI_MAGIC;
+  memcpy(_wifiCache.bssid, bssid, WL_MAC_ADDR_LENGTH);
+  _wifiCache.channel = (uint8_t) channel;
+  _wifiCache.reserved = 0;
+  _wifiCache.checksum = wifiCacheChecksum();
+  ESP.rtcUserMemoryWrite(RTC_WIFI_OFFSET, (uint32_t*) &_wifiCache, sizeof(_wifiCache));
+}
+
+// Forces a full connect (with a scan) on the next wake.
+void clearWiFiCache(void) {
+  memset(&_wifiCache, 0, sizeof(_wifiCache));
+  ESP.rtcUserMemoryWrite(RTC_WIFI_OFFSET, (uint32_t*) &_wifiCache, sizeof(_wifiCache));
+}
