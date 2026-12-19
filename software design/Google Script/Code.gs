@@ -36,6 +36,7 @@ const HEADER_ROWS = 1; // Header row(s) of the 'data' sheet, never deleted
 const PRUNE_ROWS = 1000; // Oldest data rows deleted at once when the spreadsheet is full
 const READINGS_COUNT = 4; // Integer values sent by the ESP8266 in valCsv
 const INTEGER_PATTERN = /^-?\d+$/;
+const SENSOR_FAULT = -32768; // Sent by the Arduino for a faulty reading; stored as an empty cell
 const REPORT_SENSORS = ['in', 'out', 'ambT', 'ambRH']; // Columns B:E of the 'report' sheet; rows 2-4 hold min, max, current
 
 const ERRORS = {
@@ -128,6 +129,7 @@ function safeEquals(a, b) {
 }
 
 // Accepts only token and valCsv. valCsv must hold exactly READINGS_COUNT integers (a trailing comma is allowed).
+// A SENSOR_FAULT value becomes an empty string, so the cell stays empty and the report's MIN/MAX skip it.
 function parseReadings(parameters) {
     for (let key in parameters) {
         if (parameters.hasOwnProperty(key) && key !== 'token' && key !== 'valCsv') {
@@ -139,7 +141,7 @@ function parseReadings(parameters) {
     if (values.length !== READINGS_COUNT || !values.every((x) => INTEGER_PATTERN.test(x))) {
         throw new RequestError(ERRORS.INVALID_READINGS, {count: values.length});
     }
-    return values.map(Number);
+    return values.map(Number).map((x) => x === SENSOR_FAULT ? '' : x);
 }
 
 // Numbers (negative ones included) are stored as numbers. Strings a sheet would read as a formula are escaped.

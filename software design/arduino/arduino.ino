@@ -47,10 +47,10 @@
 #define ADC_MAX                   1023
 #define ADC_FAULT_LOW             5               // Average ADC below this: thermistor shorted or not powered
 #define ADC_FAULT_HIGH            (ADC_MAX - 5)   // Average ADC above this: thermistor open or disconnected
-#define SI7021_RH_MIN_BP          -200            // Below -2 % RH (basis points) the reading is a fault, not tolerance
-#define SI7021_RH_MAX_BP          10500           // Above 105 % RH (basis points) the reading is a fault, not tolerance
 #define SI7021_CELSIUS_MIN        -4000           // Si7021 operating range, in hundredths of a degree
 #define SI7021_CELSIUS_MAX        12500
+#define THERMISTOR_CELSIUS_MIN    -40             // Below or above this a thermistor reading is a fault (e.g. a bad contact)
+#define THERMISTOR_CELSIUS_MAX    150
 
 // Pins
 #define THERMISTOR_ENABLE         7

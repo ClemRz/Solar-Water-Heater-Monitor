@@ -34,14 +34,13 @@ int getAmbientCelsiusHundredths(void) {
   return celsiusHundredths;
 }
 
-// The datasheet formula gives -6 % to 119 % RH; small excursions past 0-100 % are tolerance and are clamped
+// The datasheet formula gives -6 % to 119 % RH; anything past 0-100 % is clamped to the closest bound
 int getAmbientHumidityPercent(void) {
   if (!_si7021.sensorExists()) return SENSOR_FAULT;
   int basisPoints = (int)_si7021.getHumidityBasisPoints();
 #if DEBUG
   Serial.print(basisPoints); Serial.println(F(" RH basis points"));
 #endif
-  if (basisPoints < SI7021_RH_MIN_BP || basisPoints > SI7021_RH_MAX_BP) return SENSOR_FAULT;
   basisPoints = constrain(basisPoints, 0, 10000);
   return (basisPoints + 50) / 100;
 }
@@ -59,7 +58,7 @@ int getTemperatureCelsiusHundredths(int pin) {
 }
 
 // http://www.ametherm.com/thermistor/ntc-thermistors-steinhart-and-hart-equation
-// Returns NAN when the thermistor is faulty
+// Returns NAN when the thermistor is faulty or the temperature is implausible
 double getTemperatureCelsius(int pin) {
   double thermistance = getThermistance(pin, SERIES_RESISTANCE_OHM);
   if (!isfinite(thermistance) || thermistance <= 0) return NAN;
@@ -68,7 +67,15 @@ double getTemperatureCelsius(int pin) {
   steinhart += _B[pin] * logR;
   steinhart += _C[pin] * pow(logR, 3);
   steinhart = 1.0 / steinhart;
-  return kToC(steinhart);
+  double celsius = kToC(steinhart);
+  // A half-open contact can keep the ADC just below the rail fault threshold and give a bogus temperature
+  if (!isfinite(celsius) || celsius < THERMISTOR_CELSIUS_MIN || celsius > THERMISTOR_CELSIUS_MAX) {
+#if DEBUG
+    Serial.print(F("Thermistor fault, implausible temperature = ")); Serial.println(celsius);
+#endif
+    return NAN;
+  }
+  return celsius;
 }
 
 // Returns NAN when the ADC reading is near a rail (open or shorted thermistor)
