@@ -31,7 +31,7 @@
 #define DAY                       (unsigned long) 24L*HOUR
 
 // Debug
-#define DEBUG                     1               // Debug current sketch
+#define DEBUG                     0               // Debug current sketch
 
 // I2C
 #define SLAVE_I2C_ADDRESS         0x09
