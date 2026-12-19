@@ -29,8 +29,21 @@ double getAverageAnalogRead(int pinToRead) {
   return((double)runningValue/ANALOG_READ_SAMPLES);
 }
 
-double getResistance(int pin, int rSeriesOhm) {
-  return rSeriesOhm / (1023 / getAverageAnalogRead(pin) - 1);
+double getResistance(double adc, int rSeriesOhm) {
+  return rSeriesOhm / (ADC_MAX / adc - 1);
+}
+
+bool isAdcFault(double adc) {
+  return adc < ADC_FAULT_LOW || adc > ADC_FAULT_HIGH;
+}
+
+// Converts to hundredths, keeping SENSOR_FAULT for non-finite values only
+int toHundredths(double value) {
+  double hundredths = value * 100;
+  if (!isfinite(hundredths)) return SENSOR_FAULT;
+  if (hundredths > INT16_MAX) return INT16_MAX;
+  if (hundredths < INT16_MIN + 1) return INT16_MIN + 1;
+  return (int)hundredths;
 }
 
 double cToK(double celsius) {

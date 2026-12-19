@@ -28,11 +28,22 @@
  }
 
 int getAmbientCelsiusHundredths(void) {
-  return _si7021.getCelsiusHundredths();
+  if (!_si7021.sensorExists()) return SENSOR_FAULT;
+  int celsiusHundredths = _si7021.getCelsiusHundredths();
+  if (celsiusHundredths < SI7021_CELSIUS_MIN || celsiusHundredths > SI7021_CELSIUS_MAX) return SENSOR_FAULT;
+  return celsiusHundredths;
 }
 
+// The datasheet formula gives -6 % to 119 % RH; small excursions past 0-100 % are tolerance and are clamped
 int getAmbientHumidityPercent(void) {
-  return _si7021.getHumidityPercent();
+  if (!_si7021.sensorExists()) return SENSOR_FAULT;
+  int basisPoints = (int)_si7021.getHumidityBasisPoints();
+#if DEBUG
+  Serial.print(basisPoints); Serial.println(F(" RH basis points"));
+#endif
+  if (basisPoints < SI7021_RH_MIN_BP || basisPoints > SI7021_RH_MAX_BP) return SENSOR_FAULT;
+  basisPoints = constrain(basisPoints, 0, 10000);
+  return (basisPoints + 50) / 100;
 }
 
 int getInputCelsiusHundredths(void) {
@@ -44,12 +55,15 @@ int getOuptuCelsiusHundredths(void) {
 }
 
 int getTemperatureCelsiusHundredths(int pin) {
-  return (int)(getTemperatureCelsius(pin) * 100);
+  return toHundredths(getTemperatureCelsius(pin));
 }
 
 // http://www.ametherm.com/thermistor/ntc-thermistors-steinhart-and-hart-equation
+// Returns NAN when the thermistor is faulty
 double getTemperatureCelsius(int pin) {
-  double logR = log(getThermistance(pin, SERIES_RESISTANCE_OHM));
+  double thermistance = getThermistance(pin, SERIES_RESISTANCE_OHM);
+  if (!isfinite(thermistance) || thermistance <= 0) return NAN;
+  double logR = log(thermistance);
   double steinhart = _A[pin];
   steinhart += _B[pin] * logR;
   steinhart += _C[pin] * pow(logR, 3);
@@ -57,13 +71,21 @@ double getTemperatureCelsius(int pin) {
   return kToC(steinhart);
 }
 
+// Returns NAN when the ADC reading is near a rail (open or shorted thermistor)
 double getThermistance(int pin, int rSeriesOhm) {
   enableThermistors();
-  double thermistance = getResistance(pin, rSeriesOhm);
+  double adc = getAverageAnalogRead(pin);
+  disableThermistors();
+  if (isAdcFault(adc)) {
+#if DEBUG
+    Serial.print(F("Thermistor fault, ADC = ")); Serial.println(adc);
+#endif
+    return NAN;
+  }
+  double thermistance = getResistance(adc, rSeriesOhm);
 #if DEBUG
   Serial.print(thermistance); Serial.println(F(" Ohm"));
 #endif
-  disableThermistors();
   return thermistance;
 }
 
