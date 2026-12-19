@@ -17,6 +17,10 @@
     along with SolarWaterHeaterMonitor.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef API_TOKEN
+#error "Missing API_TOKEN in secrets.h: see secrets.h.example"
+#endif
+
 // Accepts only a positive integer number of seconds; clamps it to [MIN_POLLING_RATE, max deep sleep].
 bool parsePollingRate(String body, long* rate) {
   body.trim();
@@ -30,10 +34,14 @@ bool parsePollingRate(String body, long* rate) {
   return true;
 }
 
-// Posts the readings. Returns true only on HTTP 200 with a valid polling rate in the body.
+// Posts the readings. Returns true only on HTTP 200 with a valid polling rate in the body
+// (the Apps Script answers "ERR <code>" when it rejects or fails to store the readings).
 bool httpsPost(long* rate) {
   std::unique_ptr<HTTPSRedirect> client(new HTTPSRedirect(HTTPS_PORT));
   client->setInsecure();
+  // The library always sends a 1-byte body. As form data, Apps Script would parse it into an extra
+  // (empty) parameter, which doPost rejects. As text/plain it is ignored.
+  client->setContentTypeHeader("text/plain");
   bool connected = false;
   for (int attempt = 1; attempt <= MAX_HTTPS_ATTEMPTS; attempt++) {
     yield();
@@ -55,7 +63,7 @@ bool httpsPost(long* rate) {
     return false;
   }
 
-  String url = String(URL) + "?valCsv=";
+  String url = String(URL) + "?token=" + API_TOKEN + "&valCsv=";
   for (int i = 0; i < REG_INT_SIZE; i ++) url += String(_readings.intAt[i]) + "%2C";
   if (!client->POST(url, HOST, "")) {
 #if DEBUG

@@ -20,30 +20,115 @@
 
 /*
  * When deploying a new version remember to flash the ESP8266's code and update the 4 gauges in the Widgy Widget
+ *
+ * Script Properties (Project Settings > Script Properties, kept out of source control):
+ *  - SPREADSHEET_ID: ID of the spreadsheet holding the 'data', 'config' and 'report' sheets.
+ *  - API_TOKEN:      shared secret, must match API_TOKEN in the ESP8266's secrets.h. Letters and digits only
+ *                    (it is sent unencoded in the query string). doPost rejects every request while it is unset.
+ *
+ * doPost responds with the polling rate (a positive integer) on success, or with "ERR <code>" on failure,
+ * which the ESP8266 rejects as an invalid rate. Failures are written to Cloud Logging (console.error).
  */
 
-// Set in Project Settings > Script Properties (kept out of source control).
-const SPREADSHEET_ID = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+const SCRIPT_PROPERTIES = PropertiesService.getScriptProperties();
+const SPREADSHEET_ID = SCRIPT_PROPERTIES.getProperty('SPREADSHEET_ID');
+const HEADER_ROWS = 1; // Header row(s) of the 'data' sheet, never deleted
+const PRUNE_ROWS = 1000; // Oldest data rows deleted at once when the spreadsheet is full
+const READINGS_COUNT = 4; // Integer values sent by the ESP8266 in valCsv
+const INTEGER_PATTERN = /^-?\d+$/;
+
+const ERRORS = {
+    UNAUTHORIZED: {code: '#swhm-gas-401-001', message: 'Missing or invalid token'},
+    TOKEN_NOT_SET: {code: '#swhm-gas-500-001', message: 'API_TOKEN Script Property is not set'},
+    INVALID_PARAMS: {code: '#swhm-gas-400-001', message: 'Unexpected request parameter'},
+    INVALID_READINGS: {code: '#swhm-gas-400-002', message: 'valCsv must hold exactly ' + READINGS_COUNT + ' integers'},
+    WRITE_FAILED: {code: '#swhm-gas-500-002', message: 'Could not append the readings to the data sheet'},
+    REPORT_FAILED: {code: '#swhm-gas-500-003', message: 'Could not build the report'},
+    RATE_FAILED: {code: '#swhm-gas-500-004', message: 'Could not read the polling rate'}
+};
+
+class RequestError extends Error {
+    constructor(error, metadata) {
+        super(error.message);
+        this.code = error.code;
+        this.metadata = metadata || {};
+    }
+}
 
 function doGet(event) {
-    let report = "{}",
-        spreadSheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let report = '';
     try {
-        report = getReport(spreadSheet);
+        report = getReport(SpreadsheetApp.openById(SPREADSHEET_ID));
     } catch (e) {
-        Logger.log(e);
+        logError(ERRORS.REPORT_FAILED.code, e);
     }
     return ContentService.createTextOutput(report).setMimeType(ContentService.MimeType.CSV);
 }
 
 function doPost(event) {
-    let spreadSheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let parameters = (event && event.parameter) || {};
     try {
-        logToSpreadsheet(spreadSheet, event.parameter);
+        authorize(parameters.token);
+        let readings = parseReadings(parameters),
+            spreadSheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+        logToSpreadsheet(spreadSheet, readings);
+        return textOutput(getRate(spreadSheet));
     } catch (e) {
-        Logger.log(e);
+        let code = e instanceof RequestError ? e.code : ERRORS.WRITE_FAILED.code;
+        logError(code, e);
+        return textOutput('ERR ' + code);
     }
-    return ContentService.createTextOutput(getRate(spreadSheet)).setMimeType(ContentService.MimeType.TEXT);
+}
+
+function textOutput(text) {
+    return ContentService.createTextOutput(String(text)).setMimeType(ContentService.MimeType.TEXT);
+}
+
+// Writes to Cloud Logging. Never logs the expected or received token.
+function logError(code, error) {
+    console.error(JSON.stringify({
+        code: code,
+        message: error && error.message,
+        metadata: error instanceof RequestError ? error.metadata : {errorType: error && error.name},
+        reference_id: Utilities.getUuid(),
+        timestamp: new Date().toISOString()
+    }));
+}
+
+function authorize(token) {
+    let expected = SCRIPT_PROPERTIES.getProperty('API_TOKEN');
+    if (!expected) throw new RequestError(ERRORS.TOKEN_NOT_SET);
+    if (typeof token !== 'string' || !safeEquals(token, expected)) throw new RequestError(ERRORS.UNAUTHORIZED);
+}
+
+// Compares without returning early on the first mismatching character.
+function safeEquals(a, b) {
+    let diff = a.length ^ b.length;
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+        diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+    }
+    return diff === 0;
+}
+
+// Accepts only token and valCsv. valCsv must hold exactly READINGS_COUNT integers (a trailing comma is allowed).
+function parseReadings(parameters) {
+    for (let key in parameters) {
+        if (parameters.hasOwnProperty(key) && key !== 'token' && key !== 'valCsv') {
+            throw new RequestError(ERRORS.INVALID_PARAMS, {field: key});
+        }
+    }
+    let values = String(parameters.valCsv || '').split(',');
+    if (values[values.length - 1] === '') values.pop();
+    if (values.length !== READINGS_COUNT || !values.every((x) => INTEGER_PATTERN.test(x))) {
+        throw new RequestError(ERRORS.INVALID_READINGS, {count: values.length});
+    }
+    return values.map(Number);
+}
+
+// Numbers (negative ones included) are stored as numbers. Strings a sheet would read as a formula are escaped.
+function toCell(value) {
+    if (typeof value !== 'string') return value;
+    return /^[=+\-@]/.test(value) ? "'" + value : value;
 }
 
 function getReport(spreadSheet) {
@@ -53,32 +138,31 @@ function getReport(spreadSheet) {
 }
 
 function getRate(spreadSheet) {
-    let sheet = spreadSheet.getSheetByName('config');
-    return sheet.getRange('B2').getValue(); // Rate
+    let sheet = spreadSheet.getSheetByName('config'),
+        rate = sheet.getRange('B2').getValue(); // Rate
+    if (rate === '' || rate === null) throw new RequestError(ERRORS.RATE_FAILED);
+    return rate;
 }
 
-function logToSpreadsheet(spreadSheet, data) {
+function logToSpreadsheet(spreadSheet, readings) {
     let sheet = spreadSheet.getSheetByName('data'),
-        row = [new Date()];
+        row = [new Date()].concat(readings).map(toCell);
 
-    for (let key in data) {
-        if (!data.hasOwnProperty(key) || data[key] === '') continue;
-        let value = data[key];
-        if (key.toLowerCase().indexOf('csv') > -1) {
-            value = value.split(',');
-            for (let i = 0; i < value.length; i++) {
-                if (value[i] !== '') {
-                    row.push(value[i]);
-                }
-            }
-        } else {
-            row.push(value);
-        }
-    }
     try {
         sheet.appendRow(row);
     } catch (e) {
-        sheet.deleteRows(1, 1); // Delete 1st row
-        sheet.appendRow(row); // Retry
+        // Usually the spreadsheet's cell limit: free the oldest data rows (never the header) and retry once.
+        let lastRow = sheet.getLastRow(),
+            count = Math.min(PRUNE_ROWS, lastRow - HEADER_ROWS - 1); // Keep at least one data row
+        if (count < 1) {
+            throw new RequestError(ERRORS.WRITE_FAILED, {lastRow: lastRow, error: String(e)});
+        }
+        console.warn('appendRow failed (' + e + '), deleting the ' + count + ' oldest data rows');
+        sheet.deleteRows(HEADER_ROWS + 1, count);
+        try {
+            sheet.appendRow(row); // Retry
+        } catch (retryError) {
+            throw new RequestError(ERRORS.WRITE_FAILED, {deletedRows: count, error: String(retryError)});
+        }
     }
 }
