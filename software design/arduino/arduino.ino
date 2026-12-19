@@ -88,6 +88,9 @@ void setup(void) {
   initLed();
   initI2C();
   initSensors();
+  turnLedOn();
+  performReadings();
+  turnLedOff();
 }
 
 void loop(void) {
