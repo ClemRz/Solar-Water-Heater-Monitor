@@ -58,7 +58,22 @@ long failureSleepSeconds(uint32_t failures, long pollingRate) {
   return max(pollingRate, backoff);
 }
 
+// Counts one more failed cycle and returns how long to sleep before the next one.
+long recordFailure(void) {
+  if (_state.failures < UINT32_MAX) _state.failures++;
+  saveState();
+  return failureSleepSeconds(_state.failures, _state.pollingRate);
+}
+
+// Called once the cycle's outcome is known. Stops the awake timeout or, if it already fired
+// (its failure recorded and its sleep scheduled), finishes that sleep instead.
+void disarmAwakeTimeout(void) {
+  _awakeTimer.detach();
+  if (_awakeTimedOut) deepSleepSeconds(_timedOutSleepSeconds);
+}
+
 void onSuccess(long rate) {
+  disarmAwakeTimeout();
   _state.pollingRate = rate;
   _state.failures = 0;
   saveState();
@@ -66,12 +81,37 @@ void onSuccess(long rate) {
 }
 
 void onFailure(void) {
-  if (_state.failures < UINT32_MAX) _state.failures++;
-  saveState();
+  disarmAwakeTimeout();
+  long seconds = recordFailure();
 #if DEBUG
   Serial.print(F("Cycle failed (")); Serial.print(_state.failures); Serial.println(F(" in a row)."));
 #endif
-  deepSleepSeconds(failureSleepSeconds(_state.failures, _state.pollingRate));
+  deepSleepSeconds(seconds);
+}
+
+// Awake timeout. Every wake is a fresh boot, so the chip only stops reporting for good if a
+// cycle never reaches deep sleep. That happens when the network drops mid-request (e.g. the
+// router resets its connections as the Internet comes back): HTTPSRedirect then retries empty
+// reads forever (getResponseStatus() never checks connected()). This timer turns any such
+// hang into an ordinary failed cycle, with the usual backoff.
+
+// Runs as a timer callback in the system context, where delay(), yield() and ESP.deepSleep()
+// (which suspends the loop task) are not allowed. The SDK calls below only schedule the sleep;
+// it starts as soon as the callback returns.
+void onAwakeTimeout(void) {
+  _awakeTimedOut = true;
+  _timedOutSleepSeconds = clampSleepSeconds(recordFailure());
+#if DEBUG
+  Serial.print(F("Awake for over ")); Serial.print(MAX_AWAKE_TIME);
+  Serial.print(F("s (")); Serial.print(_state.failures);
+  Serial.print(F(" failures in a row), sleeping for ")); Serial.print(_timedOutSleepSeconds); Serial.println(F("s."));
+#endif
+  system_deep_sleep_set_option(WAKE_RF_DEFAULT);
+  system_deep_sleep((uint64_t) _timedOutSleepSeconds * (uint64_t) MICROSEC);
+}
+
+void armAwakeTimeout(void) {
+  _awakeTimer.once_ms(MAX_AWAKE_TIME * MILLISEC, onAwakeTimeout);
 }
 
 // Last access point, kept in its own RTC slot so the next wake can connect without a scan.

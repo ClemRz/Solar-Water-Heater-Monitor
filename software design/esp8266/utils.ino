@@ -28,8 +28,12 @@ long maxSleepSeconds(void) {
   return (long)(ESP.deepSleepMax() / MICROSEC);
 }
 
+long clampSleepSeconds(long seconds) {
+  return constrain(seconds, 1L, maxSleepSeconds());
+}
+
 void deepSleepSeconds(long seconds) {
-  seconds = constrain(seconds, 1L, maxSleepSeconds());
+  seconds = clampSleepSeconds(seconds);
 #if DEBUG
   Serial.print(F("Go to sleep for "));
   Serial.print(seconds);

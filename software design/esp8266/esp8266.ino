@@ -20,6 +20,10 @@
 #include <memory>
 #include <ESP8266WiFi.h>          // https://github.com/esp8266/Arduino/
 #include <Wire.h>                 // https://github.com/esp8266/Arduino/
+#include <Ticker.h>               // https://github.com/esp8266/Arduino/
+extern "C" {
+#include <user_interface.h>       // system_deep_sleep(), callable from a timer callback
+}
 #include "structures.h"           // https://github.com/ClemRz/Introduction-to-IoT#use-structures
 #include "HTTPSRedirect.h"        // https://github.com/electronicsguy/HTTPSRedirect
 
@@ -44,6 +48,7 @@
 #define MIN_POLLING_RATE          10L*SEC         // Lower bound for a server-supplied rate
 #define FAILURE_BACKOFF_MIN       1L*MINUTE       // First retry delay after a failure
 #define FAILURE_BACKOFF_MAX       1L*HOUR         // Retry delay cap after repeated failures
+#define MAX_AWAKE_TIME            90L*SEC         // Past this, the cycle counts as failed and the chip sleeps
 
 // I2C
 #define SLAVE_I2C_ADDRESS         0x09
@@ -69,8 +74,12 @@
 Readings _readings;
 HTTPSRedirect* _client = nullptr;
 RtcState _state;
+Ticker _awakeTimer;
+volatile bool _awakeTimedOut = false;
+long _timedOutSleepSeconds = 0;
 
 void setup() {
+  armAwakeTimeout();              // First, so no hang below can keep the chip awake for good
   radioOff();                     // The radio stays off until the upload
 #if DEBUG
   initSerial();
