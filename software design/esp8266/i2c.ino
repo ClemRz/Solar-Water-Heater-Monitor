@@ -23,9 +23,27 @@ void pingSlave(void) {
   digitalWrite(SLAVE_PING, HIGH);
 }
 
+bool requestFromSlave(ReadingFrame& frame) {
+  const int length = sizeof(frame);
+  if (Wire.requestFrom(SLAVE_I2C_ADDRESS, length) != length) return false;
+
+  uint8_t* bytes = (uint8_t*) &frame;
+  for (int i = 0; i < length; i++) {
+    int value = Wire.read();
+    if (value < 0) return false;
+    bytes[i] = value;
+  }
+  return frame.crc == frameCrc(frame);
+}
+
 bool requestReadings(void) {
   for (int attempt = 1; attempt <= MAX_SLAVE_ATTEMPTS; attempt++) {
-    if (requestFromSlave()) {
+    // Compare across this ping, even on the first wake with no RTC history.
+    ReadingFrame before, after;
+    bool validBefore = requestFromSlave(before);
+    pingSlave();
+    if (validBefore && requestFromSlave(after) && after.sequence != before.sequence) {
+      _readings = after.readings;
 #if DEBUG
       printReadings();
 #endif
@@ -37,16 +55,4 @@ bool requestReadings(void) {
     if (attempt < MAX_SLAVE_ATTEMPTS) delay(SLAVE_REINTENT_DELAY*MILLISEC);
   }
   return false;
-}
-
-bool requestFromSlave(void) {
-  Wire.requestFrom(SLAVE_I2C_ADDRESS, REG_BYTE_SIZE);
-  int i = 0;
-  while (Wire.available()) {
-    if (i < REG_BYTE_SIZE) {
-      _readings.byteAt[i] = Wire.read();
-      i++;
-    }
-  }
-  return i == REG_BYTE_SIZE;
 }

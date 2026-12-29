@@ -44,4 +44,27 @@ typedef struct {
 
 static_assert(sizeof(Readings) == REG_BYTE_SIZE, "Readings must match the I2C register size");
 
+// Keep the four sensor values first, in the same order as the spreadsheet.
+struct ReadingFrame {
+  Readings readings;
+  uint8_t sequence;
+  uint8_t crc;
+};
+
+static_assert(sizeof(ReadingFrame) == REG_BYTE_SIZE + 2, "Unexpected padding in the I2C frame");
+
+// CRC-8 over the readings and sequence (polynomial 0x07, initial value 0xFF).
+// The initial value also makes an all-zero frame invalid before the first reading.
+inline uint8_t frameCrc(const ReadingFrame& frame) {
+  const uint8_t* bytes = (const uint8_t*) &frame;
+  uint8_t crc = 0xFF;
+  for (uint8_t i = 0; i < sizeof(frame) - 1; i++) {
+    crc ^= bytes[i];
+    for (uint8_t bit = 0; bit < 8; bit++) {
+      crc = (crc & 0x80) ? (crc << 1) ^ 0x07 : crc << 1;
+    }
+  }
+  return crc;
+}
+
 #endif  //_REGISTERS_H

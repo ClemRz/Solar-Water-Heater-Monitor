@@ -22,6 +22,7 @@
   _readings.ambientHumidityPercent = getAmbientHumidityPercent();
   _readings.inputCelsiusHundredths = getInputCelsiusHundredths();
   _readings.outputCelsiusHundredths = getOuptuCelsiusHundredths();
+  publishReadings();
 #if DEBUG
   printReadings();
 #endif
