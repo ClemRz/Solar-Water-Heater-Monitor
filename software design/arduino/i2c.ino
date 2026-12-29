@@ -17,6 +17,20 @@
     along with SolarWaterHeaterMonitor.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+// The ISR serves the last complete frame while the sensors fill _readings.
+static ReadingFrame _published;
+
+void publishReadings(void) {
+  ReadingFrame next;
+  next.readings = _readings;
+  next.sequence = _published.sequence + 1;
+  next.crc = frameCrc(next);
+
+  noInterrupts();
+  _published = next;
+  interrupts();
+}
+
 void isrOnI2cRequest(void) {
-  Wire.write(_readings.byteAt, REG_BYTE_SIZE);
+  Wire.write((const uint8_t*) &_published, sizeof(_published));
 }

@@ -87,7 +87,6 @@ void setup() {
   loadState();
   initI2C();
   initSlave();
-  pingSlave();
   if (!requestReadings()) onFailure();
   if (!initWiFi()) onFailure();
 }

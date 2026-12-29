@@ -30,6 +30,14 @@ The two third-party libraries are not in the Arduino Library Manager, so they ar
 
 CI (`.github/workflows/build.yml`) compiles both sketches with these profiles on every push to `master` and every pull request, using the placeholder `secrets.h.example` for the ESP8266.
 
+### I2C readings
+
+Flash the Arduino first when upgrading both boards. Its reply starts with the original eight bytes (four signed 16-bit values, little-endian), followed by a sequence byte and a CRC-8 over the first nine bytes (polynomial `0x07`, initial value `0xFF`, MSB first, no final XOR). The spreadsheet format is unchanged.
+
+The Arduino publishes a frame only after sampling all four values. The ESP8266 checks the frame before and after each ping and uploads only if the sequence changed. It retries a failed exchange with a new ping. The new ESP8266 firmware needs the ten-byte reply.
+
+To test the exchange without hardware, run `c++ -std=c++11 tests/i2c.cpp -o /tmp/i2c-test && /tmp/i2c-test` from the repository root.
+
 ### Polling rate
 
 The spreadsheet's `config!B2` cell holds the polling rate in seconds. The ESP8266 accepts only a positive integer, clamped between 10 s and the chip's maximum deep-sleep time (about 3.5 h). Until it receives a valid rate it polls every 5 min. After a failure (I2C, Wi-Fi, HTTPS, or an invalid response) it keeps its last good rate, backing off up to 1 h between retries while failures continue. That state lives in RTC memory, so it survives deep sleep but not a power cycle. Each cycle is also capped at 90 s awake: if anything hangs (for example a request whose connection dies while the Internet comes back), the cycle counts as a failure and the chip goes back to deep sleep, so it resumes on its own once the connection is back.
